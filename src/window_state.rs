@@ -164,6 +164,88 @@ struct WindowAnimation {
     canvas_generation: u64,
 }
 
+impl WindowAnimation {
+    fn on_commit(
+        &mut self,
+        size: Size<i32, Logical>,
+        now: f64,
+        wall_now: Instant,
+        context: CommitContext,
+    ) -> CommitResult {
+        let mut result = CommitResult::default();
+        if self.closing.is_some() {
+            // Close animations keep the last committed size while the surface
+            // is fading out; do not start open/resize animations on top.
+            if size.w > 0 && size.h > 0 {
+                self.last_size = Some(size);
+            }
+            return result;
+        }
+
+        if size.w > 0 && size.h > 0 {
+            result.size_changed = self.last_size != Some(size);
+
+            if !self.started {
+                self.started = true;
+                if !context.animations_off && !context.open.animation.off {
+                    self.open = Some(Animation::new(context.open.animation, 0.0, 1.0, now));
+                    tracing::debug!(?size, "window open animation started");
+                }
+            }
+
+            let changed = self
+                .last_size
+                .map(|old| (old.w - size.w).abs() > 1 || (old.h - size.h).abs() > 1)
+                .unwrap_or(false);
+            let suppressed = self.resize_suppression.consume_commit(
+                wall_now,
+                context.window_drag_active,
+                changed,
+            );
+
+            // Clients that commit a default buffer before applying the initial
+            // configure (e.g. imv) settle to the configured size while the open
+            // animation is still running; starting a resize animation here would
+            // override the open animation and visibly shrink/stretch the window.
+            if changed
+                && self.open.is_none()
+                && self.transition.is_none()
+                && !context.window_drag_active
+                && !suppressed
+                && !context.animations_off
+                && !context.resize.off
+            {
+                let from = if let Some(resize) = &self.resize {
+                    let p = resize.animation.value(now);
+                    Size::from((
+                        (resize.from.w + (resize.to.w - resize.from.w) * p).max(1.0),
+                        (resize.from.h + (resize.to.h - resize.from.h) * p).max(1.0),
+                    ))
+                } else {
+                    let old = self.last_size.unwrap_or(size);
+                    Size::from((old.w as f64, old.h as f64))
+                };
+
+                let to = Size::from((size.w as f64, size.h as f64));
+                tracing::trace!(?from, ?to, "resize animation");
+                self.resize = Some(SizeAnimation {
+                    from,
+                    to,
+                    animation: Animation::new(context.resize, 0.0, 1.0, now),
+                });
+                result.resized = true;
+            }
+
+            self.last_size = Some(size);
+        } else {
+            self.resize_suppression
+                .consume_commit(wall_now, context.window_drag_active, false);
+        }
+
+        result
+    }
+}
+
 pub struct CommitContext {
     pub animations_off: bool,
     pub open: OpenAnimationConfig,
@@ -391,74 +473,10 @@ impl WindowStates {
         wall_now: Instant,
         context: CommitContext,
     ) -> CommitResult {
-        let mut result = CommitResult::default();
-        let entry = self.windows.entry(window.clone()).or_default();
-        if entry.closing.is_some() {
-            // Close animations keep the last committed size while the surface
-            // is fading out; do not start open/resize animations on top.
-            if size.w > 0 && size.h > 0 {
-                entry.last_size = Some(size);
-            }
-            return result;
-        }
-
-        if size.w > 0 && size.h > 0 {
-            result.size_changed = entry.last_size != Some(size);
-
-            if !entry.started {
-                entry.started = true;
-                if !context.animations_off && !context.open.animation.off {
-                    entry.open = Some(Animation::new(context.open.animation, 0.0, 1.0, now));
-                    tracing::debug!(?size, "window open animation started");
-                }
-            }
-
-            let changed = entry
-                .last_size
-                .map(|old| (old.w - size.w).abs() > 1 || (old.h - size.h).abs() > 1)
-                .unwrap_or(false);
-            let suppressed = entry.resize_suppression.consume_commit(
-                wall_now,
-                context.window_drag_active,
-                changed,
-            );
-
-            if changed
-                && entry.transition.is_none()
-                && !context.window_drag_active
-                && !suppressed
-                && !context.animations_off
-                && !context.resize.off
-            {
-                let from = if let Some(resize) = &entry.resize {
-                    let p = resize.animation.value(now);
-                    Size::from((
-                        (resize.from.w + (resize.to.w - resize.from.w) * p).max(1.0),
-                        (resize.from.h + (resize.to.h - resize.from.h) * p).max(1.0),
-                    ))
-                } else {
-                    let old = entry.last_size.unwrap_or(size);
-                    Size::from((old.w as f64, old.h as f64))
-                };
-
-                let to = Size::from((size.w as f64, size.h as f64));
-                tracing::trace!(?from, ?to, "resize animation");
-                entry.resize = Some(SizeAnimation {
-                    from,
-                    to,
-                    animation: Animation::new(context.resize, 0.0, 1.0, now),
-                });
-                result.resized = true;
-            }
-
-            entry.last_size = Some(size);
-        } else {
-            entry
-                .resize_suppression
-                .consume_commit(wall_now, context.window_drag_active, false);
-        }
-
-        result
+        self.windows
+            .entry(window.clone())
+            .or_default()
+            .on_commit(size, now, wall_now, context)
     }
 
     pub fn open_snapshot_mut(&mut self, window: &Window) -> &mut crate::snapshot::SnapshotBuffer {
@@ -900,5 +918,53 @@ mod tests {
             true
         ));
         assert_eq!(suppression, ResizeSuppression::None);
+    }
+
+    #[test]
+    fn size_change_during_open_does_not_start_resize_animation() {
+        let mut entry = WindowAnimation::default();
+        let wall_now = Instant::now();
+        let context = || CommitContext {
+            animations_off: false,
+            open: OpenAnimationConfig {
+                animation: AnimationConfig::easing(150, crate::animation::Curve::Linear),
+                scale_from: 0.75,
+                opacity_from: 0.0,
+            },
+            resize: AnimationConfig::easing(150, crate::animation::Curve::Linear),
+            window_drag_active: false,
+        };
+
+        // First buffer arrives at the client's default size (e.g. imv 1280x720).
+        let first = entry.on_commit(Size::from((1280, 720)), 0.0, wall_now, context());
+        assert!(first.size_changed);
+        assert!(!first.resized);
+        assert!(entry.open.is_some());
+        assert!(entry.resize.is_none());
+
+        // Client immediately commits the configured size while open is still active.
+        let second = entry.on_commit(
+            Size::from((768, 520)),
+            0.02,
+            wall_now + Duration::from_millis(20),
+            context(),
+        );
+        assert!(second.size_changed);
+        assert!(!second.resized);
+        assert!(entry.open.is_some());
+        assert!(entry.resize.is_none());
+        assert_eq!(entry.last_size, Some(Size::from((768, 520))));
+
+        // Once the open animation completes, later resizes animate normally.
+        entry.open = None;
+        let later = entry.on_commit(
+            Size::from((900, 600)),
+            0.3,
+            wall_now + Duration::from_millis(300),
+            context(),
+        );
+        assert!(later.size_changed);
+        assert!(later.resized);
+        assert!(entry.resize.is_some());
     }
 }
