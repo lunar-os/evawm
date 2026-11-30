@@ -120,14 +120,19 @@ clients.
 layout {
     gaps 8
     inner-border {
-        width 3
+        width 2
         active-color "#ffffff"
         inactive-color "#505050"
     }
-    outer-border {
-        width 3
+    middle-border {
+        width 2
         active-color "#b4b4b4"
-        inactive-color "#2a2a2a"
+        inactive-color "#383838"
+    }
+    outer-border {
+        width 2
+        active-color "#686868"
+        inactive-color "#1e1e1e"
     }
     background-color "#000000"
     default-mode "scroll"
@@ -145,9 +150,10 @@ layout {
 }
 ```
 
-- Borders are drawn as four-strip rings around an open interior so
-  semi-transparent windows show the wallpaper or underlying windows cleanly.
-  Set `width 0` on either ring to disable it.
+- Triple borders (`inner-border` → `middle-border` → `outer-border`) are drawn
+  as four-strip rings around an open interior so semi-transparent windows show
+  the wallpaper or underlying windows cleanly. Set `width 0` on any ring to
+  disable it.
 - `default-mode` is `"scroll"` (default) or `"canvas"` for newly created
   workspaces.
 - `canvas.new-window-position` controls where new canvas windows open:

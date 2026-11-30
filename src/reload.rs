@@ -46,8 +46,7 @@ impl EvaWM {
                 workspace.scroll.set_options(
                     config.layout.gaps,
                     config.layout.default_column_proportion,
-                    config.layout.inner_border,
-                    config.layout.outer_border,
+                    config.layout.borders,
                 );
             }
         }
@@ -55,8 +54,9 @@ impl EvaWM {
         tracing::info!(
             binds = config.binds.len(),
             gaps = config.layout.gaps,
-            inner_border = config.layout.inner_border.width,
-            outer_border = config.layout.outer_border.width,
+            inner_border = config.layout.borders.inner.width,
+            middle_border = config.layout.borders.middle.width,
+            outer_border = config.layout.borders.outer.width,
             "config reloaded"
         );
 

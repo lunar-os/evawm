@@ -148,18 +148,27 @@ impl BorderConfig {
     /// The ring closest to the window content.
     pub fn inner() -> Self {
         Self {
-            width: 3.0,
+            width: 2.0,
             active: parse_color("#ffffff").expect("valid default color"),
             inactive: parse_color("#505050").expect("valid default color"),
         }
     }
 
-    /// The optional ring drawn outside the inner border.
+    /// The middle ring drawn between the inner and outer borders.
+    pub fn middle() -> Self {
+        Self {
+            width: 2.0,
+            active: parse_color("#b4b4b4").expect("valid default color"),
+            inactive: parse_color("#383838").expect("valid default color"),
+        }
+    }
+
+    /// The outermost ring drawn around the window frame.
     pub fn outer() -> Self {
         Self {
-            width: 3.0,
-            active: parse_color("#b4b4b4").expect("valid default color"),
-            inactive: parse_color("#2a2a2a").expect("valid default color"),
+            width: 2.0,
+            active: parse_color("#686868").expect("valid default color"),
+            inactive: parse_color("#1e1e1e").expect("valid default color"),
         }
     }
 }
@@ -167,6 +176,32 @@ impl BorderConfig {
 impl Default for BorderConfig {
     fn default() -> Self {
         Self::inner()
+    }
+}
+
+/// Configuration for the three concentric window border rings (inner, middle, outer).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BordersConfig {
+    pub inner: BorderConfig,
+    pub middle: BorderConfig,
+    pub outer: BorderConfig,
+}
+
+impl BordersConfig {
+    /// Total space reserved for all three border rings on one side.
+    pub fn total_width(&self) -> f64 {
+        (self.inner.width.max(0.0) + self.middle.width.max(0.0) + self.outer.width.max(0.0))
+            .max(0.0)
+    }
+}
+
+impl Default for BordersConfig {
+    fn default() -> Self {
+        Self {
+            inner: BorderConfig::inner(),
+            middle: BorderConfig::middle(),
+            outer: BorderConfig::outer(),
+        }
     }
 }
 
@@ -188,8 +223,7 @@ pub struct LayoutConfig {
     pub default_column_proportion: f64,
     /// Mode used for newly created workspaces and the first workspace.
     pub default_mode: Mode,
-    pub inner_border: BorderConfig,
-    pub outer_border: BorderConfig,
+    pub borders: BordersConfig,
     pub background: Color32F,
     pub overview: OverviewConfig,
 }
@@ -200,8 +234,7 @@ impl Default for LayoutConfig {
             gaps: 8.0,
             default_column_proportion: 0.5,
             default_mode: Mode::Scroll,
-            inner_border: BorderConfig::inner(),
-            outer_border: BorderConfig::outer(),
+            borders: BordersConfig::default(),
             background: parse_color("#000000").expect("valid default color"),
             overview: OverviewConfig::default(),
         }

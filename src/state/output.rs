@@ -74,8 +74,7 @@ impl OutputState {
             output_size,
             config.layout.gaps,
             config.layout.default_column_proportion,
-            config.layout.inner_border,
-            config.layout.outer_border,
+            config.layout.borders,
         );
         let mut workspaces = vec![Workspace::new(layout)];
         workspaces[0].mode = config.layout.default_mode;
@@ -116,8 +115,7 @@ impl OutputState {
             )),
             source.gap,
             source.default_proportion,
-            source.inner_border,
-            source.outer_border,
+            source.borders,
         );
         layout.working_area = source.working_area;
         layout.output_size = source.output_size;

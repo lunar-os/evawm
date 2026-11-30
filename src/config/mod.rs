@@ -32,8 +32,9 @@ mod tests {
                 .any(|bind| matches!(bind.action, Action::CloseWindow))
         );
         assert_eq!(config.layout.gaps, 8.0);
-        assert_eq!(config.layout.inner_border.width, 3.0);
-        assert_eq!(config.layout.outer_border.width, 3.0);
+        assert_eq!(config.layout.borders.inner.width, 2.0);
+        assert_eq!(config.layout.borders.middle.width, 2.0);
+        assert_eq!(config.layout.borders.outer.width, 2.0);
         assert!(config.xwayland.enabled);
         assert_eq!(config.canvas.pan_step, 200.0);
         assert_eq!(config.canvas.pan_button, MouseButton::None);
@@ -70,6 +71,7 @@ mod tests {
             layout {
                 gaps 15
                 inner-border { width 1; active-color "#ffffff"; inactive-color "#505050"; }
+                middle-border { width 4; active-color "#808080"; inactive-color "#303030"; }
                 outer-border { width 6; active-color "#0f0f0f"; inactive-color "#0f0f0f"; }
                 background-color "#222222"
                 default-column-width { proportion 0.42; }
@@ -101,8 +103,9 @@ mod tests {
         assert!(!config.input.focus_follows_mouse.scroll);
         assert!(config.input.focus_follows_mouse.canvas);
         assert_eq!(config.layout.gaps, 15.0);
-        assert_eq!(config.layout.inner_border.width, 1.0);
-        assert_eq!(config.layout.outer_border.width, 6.0);
+        assert_eq!(config.layout.borders.inner.width, 1.0);
+        assert_eq!(config.layout.borders.middle.width, 4.0);
+        assert_eq!(config.layout.borders.outer.width, 6.0);
         assert_eq!(config.layout.default_column_proportion, 0.42);
         assert_eq!(config.canvas.pan_step, 300.0);
         assert_eq!(config.canvas.move_step, 55.0);

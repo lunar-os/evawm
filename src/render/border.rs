@@ -9,23 +9,34 @@ use crate::{borders::BorderStyle, workspace::Workspace};
 use super::WindowInnerRenderElements;
 
 pub(super) fn border_style(workspace: &Workspace, focused: bool) -> Option<BorderStyle> {
-    let layout = &workspace.scroll;
-    let outer_width = layout.outer_border.width.max(0.0);
-    let inner_width = layout.inner_border.width.max(0.0);
-    if outer_width + inner_width <= 0.0 {
+    let borders = &workspace.scroll.borders;
+    let outer_width = borders.outer.width.max(0.0);
+    let middle_width = borders.middle.width.max(0.0);
+    let inner_width = borders.inner.width.max(0.0);
+    if outer_width + middle_width + inner_width <= 0.0 {
         return None;
     }
 
-    let (outer_color, inner_color) = if focused {
-        (layout.outer_border.active, layout.inner_border.active)
+    let (outer_color, middle_color, inner_color) = if focused {
+        (
+            borders.outer.active,
+            borders.middle.active,
+            borders.inner.active,
+        )
     } else {
-        (layout.outer_border.inactive, layout.inner_border.inactive)
+        (
+            borders.outer.inactive,
+            borders.middle.inactive,
+            borders.inner.inactive,
+        )
     };
 
     Some(BorderStyle {
         outer_width,
+        middle_width,
         inner_width,
         outer_color,
+        middle_color,
         inner_color,
     })
 }
@@ -58,13 +69,7 @@ pub(super) fn add_window_borders(
     // keeping the border thickness constant.
     let tile_size = resize_tile_size.unwrap_or(rect.size);
     let buffers = window_states.border_buffers_mut(window);
-    buffers.update(
-        tile_size,
-        style.outer_width,
-        style.inner_width,
-        style.outer_color,
-        style.inner_color,
-    );
+    buffers.update(tile_size, style);
 
     let origin = (rect.loc - camera_location)
         .to_physical(scale)
@@ -89,5 +94,6 @@ pub(super) fn add_window_borders(
     };
 
     push_ring(&buffers.inner);
+    push_ring(&buffers.middle);
     push_ring(&buffers.outer);
 }

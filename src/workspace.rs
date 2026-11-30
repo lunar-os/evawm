@@ -486,17 +486,11 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::BorderConfig;
+    use crate::config::BordersConfig;
     use smithay::utils::Size;
 
     fn layout() -> Layout {
-        Layout::new(
-            Size::from((1000, 800)),
-            8.0,
-            0.5,
-            BorderConfig::default(),
-            BorderConfig::outer(),
-        )
+        Layout::new(Size::from((1000, 800)), 8.0, 0.5, BordersConfig::default())
     }
 
     #[test]

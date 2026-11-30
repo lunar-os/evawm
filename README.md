@@ -13,7 +13,7 @@ that combines [niri](https://github.com/YaLTeR/niri) style scrolling with an inf
 - **Overview (`Mod+O`):** Zoom out across all monitors to view/move windows around.
 - **Dynamic workspaces**
 - **Multi-monitor support**
-- **Borders & animations:** Configurable spring/easing animations and double borders.
+- **Borders & animations:** Configurable spring/easing animations and triple borders.
 - **KDL config & live reload:** Simple config file with `include` support and automatic live reloading.
 - **On-demand XWayland:** Launches `xwayland-satellite` automatically only when
   an X11 app is opened.

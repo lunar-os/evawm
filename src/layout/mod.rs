@@ -1,4 +1,4 @@
-use crate::config::BorderConfig;
+use crate::config::BordersConfig;
 use smithay::{
     desktop::{Space, Window},
     input::pointer::CursorIcon,
@@ -187,8 +187,7 @@ pub struct Layout {
     pub working_area: Rectangle<f64, Logical>,
     pub gap: f64,
     pub default_proportion: f64,
-    pub inner_border: BorderConfig,
-    pub outer_border: BorderConfig,
+    pub borders: BordersConfig,
 }
 
 impl Layout {
@@ -196,8 +195,7 @@ impl Layout {
         output_size: Size<i32, Logical>,
         gap: f64,
         default_proportion: f64,
-        inner_border: BorderConfig,
-        outer_border: BorderConfig,
+        borders: BordersConfig,
     ) -> Self {
         Self {
             columns: Vec::new(),
@@ -207,14 +205,13 @@ impl Layout {
             working_area: Rectangle::new(Point::from((0.0, 0.0)), output_size.to_f64()),
             gap,
             default_proportion,
-            inner_border,
-            outer_border,
+            borders,
         }
     }
 
-    /// Total space reserved for the inner and outer border rings on one side.
+    /// Total space reserved for all three border rings on one side.
     pub fn frame_inset(&self) -> f64 {
-        (self.inner_border.width + self.outer_border.width).max(0.0)
+        self.borders.total_width()
     }
 
     /// Current visual tile rectangle, including borders and the client's
@@ -468,13 +465,7 @@ impl Layout {
     }
 
     /// Apply live config changes without touching window identity or focus.
-    pub fn set_options(
-        &mut self,
-        gap: f64,
-        default_proportion: f64,
-        inner_border: BorderConfig,
-        outer_border: BorderConfig,
-    ) {
+    pub fn set_options(&mut self, gap: f64, default_proportion: f64, borders: BordersConfig) {
         let old_default = self.default_proportion;
         for column in &mut self.columns {
             if column.proportion == Some(old_default) {
@@ -483,8 +474,7 @@ impl Layout {
         }
         self.gap = gap;
         self.default_proportion = default_proportion;
-        self.inner_border = inner_border;
-        self.outer_border = outer_border;
+        self.borders = borders;
     }
 
     #[cfg(any(feature = "nested", test))]

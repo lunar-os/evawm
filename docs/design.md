@@ -117,10 +117,10 @@ EvaWM
   independently with no global animation timer.
 - **Frame callbacks:** Delivered on presented frames, with a refresh-paced
   fallback only while a client has a pending callback and presentation stops.
-- **Four-strip borders:** Inner and outer rings are each drawn as four
-  non-overlapping `SolidColorBuffer` edge strips (`top`, `bottom`, `left`,
-  `right`) around an open interior so semi-transparent windows display the
-  wallpaper or windows behind them cleanly.
+- **Four-strip triple borders:** Inner, middle, and outer rings are each drawn
+  as four non-overlapping `SolidColorBuffer` edge strips (`top`, `bottom`,
+  `left`, `right`) around an open interior so semi-transparent windows display
+  the wallpaper or windows behind them cleanly.
 - **Analytical animations:** Springs (underdamped, critically damped, and
   overdamped real-exponential form) and easings evaluate against a monotonic
   virtual `Clock`. Opacity fades (open, close, fullscreen border) use
@@ -167,7 +167,7 @@ src/
   workspaces.rs        dynamic workspace transitions and cross-output moves
   layout/              Scroll column geometry, camera fit, movement, constraints
   render/              output assembly, window/border/layer render elements, damage
-  borders.rs           cached four-strip inner/outer border rings
+  borders.rs           cached four-strip inner/middle/outer border rings
   animation.rs         analytical springs, easings, virtual clock
   window_state.rs      per-window animation, resize suppression, close snapshots
   snapshot.rs          reusable offscreen GLES tile snapshot buffer

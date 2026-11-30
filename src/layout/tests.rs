@@ -16,16 +16,22 @@ fn borders_are_inside_the_tile() {
         smithay::utils::Size::from((1000, 800)),
         GAP,
         0.5,
-        crate::config::BorderConfig {
-            width: 2.0,
-            ..Default::default()
-        },
-        crate::config::BorderConfig {
-            width: 3.0,
-            ..Default::default()
+        crate::config::BordersConfig {
+            inner: crate::config::BorderConfig {
+                width: 1.0,
+                ..Default::default()
+            },
+            middle: crate::config::BorderConfig {
+                width: 2.0,
+                ..Default::default()
+            },
+            outer: crate::config::BorderConfig {
+                width: 3.0,
+                ..Default::default()
+            },
         },
     );
-    assert_eq!(layout.frame_inset(), 5.0);
+    assert_eq!(layout.frame_inset(), 6.0);
     assert_eq!(layout.full_height(), 784.0);
 }
 
@@ -35,8 +41,7 @@ fn config_change_updates_default_width_columns() {
         smithay::utils::Size::from((1000, 800)),
         GAP,
         0.5,
-        crate::config::BorderConfig::default(),
-        crate::config::BorderConfig::outer(),
+        crate::config::BordersConfig::default(),
     );
     layout.columns.push(Column {
         tiles: Vec::new(),
@@ -57,12 +62,7 @@ fn config_change_updates_default_width_columns() {
         expanded: None,
     });
 
-    layout.set_options(
-        10.0,
-        0.7,
-        crate::config::BorderConfig::default(),
-        crate::config::BorderConfig::outer(),
-    );
+    layout.set_options(10.0, 0.7, crate::config::BordersConfig::default());
 
     assert_eq!(layout.gap, 10.0);
     assert_eq!(layout.default_proportion, 0.7);
@@ -76,8 +76,7 @@ fn moved_column_keeps_maximize_state_and_refits_to_target() {
         smithay::utils::Size::from((1000, 800)),
         GAP,
         0.5,
-        crate::config::BorderConfig::default(),
-        crate::config::BorderConfig::outer(),
+        crate::config::BordersConfig::default(),
     );
     layout.columns.push(Column {
         tiles: Vec::new(),
@@ -107,8 +106,7 @@ fn output_size_tracks_resizes_for_fullscreen() {
         smithay::utils::Size::from((1280, 800)),
         GAP,
         0.5,
-        crate::config::BorderConfig::default(),
-        crate::config::BorderConfig::outer(),
+        crate::config::BordersConfig::default(),
     );
     layout.set_output_size(smithay::utils::Size::from((1920, 1080)));
     assert_eq!(
@@ -279,8 +277,7 @@ fn test_layout_with_columns(widths: &[f64], active: usize) -> Layout {
         smithay::utils::Size::from((1000, 800)),
         GAP,
         0.5,
-        crate::config::BorderConfig::default(),
-        crate::config::BorderConfig::outer(),
+        crate::config::BordersConfig::default(),
     );
     let mut x = GAP;
     for &width in widths {
@@ -356,8 +353,7 @@ fn initial_content_size_matches_proportion_and_constraints() {
         smithay::utils::Size::from((1920, 1080)),
         GAP,
         0.5,
-        crate::config::BorderConfig::default(),
-        crate::config::BorderConfig::outer(),
+        crate::config::BordersConfig::default(),
     );
     let inset = layout.frame_inset();
     let expected_w = (resolve_width(1920.0, GAP, 0.5) - 2.0 * inset).round() as i32;
@@ -405,8 +401,7 @@ fn set_output_size_resets_working_area_origin() {
         smithay::utils::Size::from((1280, 800)),
         GAP,
         0.5,
-        crate::config::BorderConfig::default(),
-        crate::config::BorderConfig::outer(),
+        crate::config::BordersConfig::default(),
     );
     layout.set_working_area(smithay::utils::Rectangle::new(
         (0, 32).into(),

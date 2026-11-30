@@ -965,6 +965,8 @@ struct LayoutPart {
     #[knuffel(child)]
     inner_border: Option<BorderPart>,
     #[knuffel(child)]
+    middle_border: Option<BorderPart>,
+    #[knuffel(child)]
     outer_border: Option<BorderPart>,
     #[knuffel(child, unwrap(argument))]
     background_color: Option<ColorValue>,
@@ -1064,10 +1066,13 @@ impl LayoutPart {
             config.layout.gaps = gaps.0.max(0.0);
         }
         if let Some(border) = &self.inner_border {
-            border.apply(&mut config.layout.inner_border);
+            border.apply(&mut config.layout.borders.inner);
+        }
+        if let Some(border) = &self.middle_border {
+            border.apply(&mut config.layout.borders.middle);
         }
         if let Some(border) = &self.outer_border {
-            border.apply(&mut config.layout.outer_border);
+            border.apply(&mut config.layout.borders.outer);
         }
         if let Some(color) = self.background_color {
             config.layout.background = color.0;

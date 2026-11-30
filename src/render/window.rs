@@ -48,7 +48,7 @@ pub(crate) fn snapshot_tile(
                 .and_then(Workspace::focused_window)
                 == Some(window);
         let style = border_style(workspace, focused);
-        let inset = style.map_or(0.0, |style| style.outer_width + style.inner_width);
+        let inset = style.map_or(0.0, |style| style.total_width());
         let (content_location, border_rect) = if workspace.mode == Mode::Canvas {
             let rect = workspace.canvas.rect(window)?;
             (
@@ -109,7 +109,8 @@ pub(super) fn elements(
     let active_workspace = output_state.active_workspace;
     let viewport = output_state.visible_world_viewport();
     let element_count = output_state.space.elements().len();
-    let mut window_elements: Vec<WindowInnerRenderElements> = Vec::with_capacity(element_count * 9);
+    let mut window_elements: Vec<WindowInnerRenderElements> =
+        Vec::with_capacity(element_count * 13);
     let mut above_top_elements: Vec<WindowInnerRenderElements> =
         Vec::with_capacity(element_count.min(4));
 
@@ -195,7 +196,7 @@ pub(super) fn elements(
         } else {
             border_workspace.and_then(|workspace| border_style(workspace, focused))
         };
-        let inset = style.map_or(0.0, |style| style.outer_width + style.inner_width);
+        let inset = style.map_or(0.0, |style| style.total_width());
 
         let forced_fullscreen = Rectangle::from_size(output_size);
         let override_rect = transition
