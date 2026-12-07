@@ -40,7 +40,10 @@ mod tests {
         assert_eq!(config.canvas.pan_button, MouseButton::None);
         assert_eq!(config.canvas.mod_button, MouseButton::None);
         assert_eq!(config.cursor.size, 24);
-        assert!(config.animations.slowdown > 0.0);
+        assert_eq!(
+            config.animations,
+            crate::animation::AnimationsConfig::default()
+        );
     }
 
     #[test]
@@ -842,7 +845,7 @@ mod tests {
                 epsilon,
             } => {
                 assert!((damping_ratio - 0.6).abs() < 1e-9);
-                assert!((stiffness - 800.0).abs() < 1e-9);
+                assert!((stiffness - 400.0).abs() < 1e-9);
                 assert!((epsilon - 0.001).abs() < 1e-9);
             }
             Kind::Easing { .. } => panic!("expected spring"),

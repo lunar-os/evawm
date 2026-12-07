@@ -174,18 +174,18 @@ animations {
     // Disable every animation globally:
     // off
     slowdown 1.0
-    view-movement { spring damping-ratio=0.9 stiffness=900 epsilon=0.0007 }
-    window-movement { spring damping-ratio=0.82 stiffness=900 epsilon=0.0007 }
-    window-resize { spring damping-ratio=1.0 stiffness=800 epsilon=0.0005 }
+    view-movement { spring damping-ratio=0.8 stiffness=750 epsilon=0.0007 }
+    window-movement { spring damping-ratio=0.8 stiffness=750 epsilon=0.0007 }
+    window-resize { spring damping-ratio=0.9 stiffness=800 epsilon=0.0005 }
     window-open {
-        spring damping-ratio=0.72 stiffness=800 epsilon=0.001
-        scale-from 0.9
+        spring damping-ratio=0.8 stiffness=400 epsilon=0.001
+        scale-from 0.75
         opacity-from 0.0
     }
     window-close {
         duration-ms 120
         curve "ease-out-quad"
-        scale-to 0.92
+        scale-to 0.9
     }
     overview { spring damping-ratio=0.9 stiffness=900 epsilon=0.0007 }
 }

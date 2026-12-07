@@ -153,18 +153,18 @@ impl Default for AnimationsConfig {
         Self {
             off: false,
             slowdown: 1.0,
-            view_movement: AnimationConfig::spring(0.9, 900.0, 0.0007),
+            view_movement: AnimationConfig::spring(0.8, 750.0, 0.0007),
             window_open: OpenAnimationConfig {
-                animation: AnimationConfig::spring(0.72, 800.0, 0.001),
-                scale_from: 0.9,
+                animation: AnimationConfig::spring(0.8, 400.0, 0.001),
+                scale_from: 0.75,
                 opacity_from: 0.0,
             },
             // Close uses a short ease-out; no bounce is wanted.
             window_close: AnimationConfig::easing(120, Curve::EaseOutQuad),
-            window_close_scale: 0.92,
-            window_resize: AnimationConfig::spring(1.0, 800.0, 0.0005),
+            window_close_scale: 0.9,
+            window_resize: AnimationConfig::spring(0.9, 800.0, 0.0005),
             // Window/column movement, stack reorder, and drop transitions.
-            window_movement: AnimationConfig::spring(0.82, 900.0, 0.0007),
+            window_movement: AnimationConfig::spring(0.8, 750.0, 0.0007),
             overview: AnimationConfig::spring(0.9, 900.0, 0.0007),
         }
     }
