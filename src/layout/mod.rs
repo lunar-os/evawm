@@ -176,6 +176,24 @@ pub fn resize_edges(local: Point<f64, Logical>, width: f64, height: f64) -> Resi
     edges
 }
 
+/// Pick the resize corner by quadrant when `clamp-cursor-to-resize` is enabled.
+/// `allow_top` is false for top-pinned Scroll tiles whose top edge cannot move.
+pub fn resize_corner_edges(
+    local: Point<f64, Logical>,
+    width: f64,
+    height: f64,
+    allow_top: bool,
+) -> ResizeEdges {
+    let right = local.x >= width / 2.0;
+    let bottom = !allow_top || local.y >= height / 2.0;
+    ResizeEdges {
+        left: !right,
+        right,
+        top: !bottom,
+        bottom,
+    }
+}
+
 #[derive(Debug)]
 pub struct Layout {
     pub columns: Vec<Column>,

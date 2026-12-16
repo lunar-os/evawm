@@ -238,6 +238,12 @@ pub struct EvaWM {
     pub libinput_devices: HashSet<smithay::reexports::input::Device>,
 
     pub drag: Option<Drag>,
+    /// Anchor state for a clamped Canvas resize waiting for its final commit.
+    pub canvas_resize_finish: Option<crate::drag::CanvasResizeFinish>,
+    /// Pending `draw-window` placement waiting for the spawned client to map.
+    pub pending_draw_window: Option<crate::drag::PendingDrawWindow>,
+    /// Cached solid-color buffers for the `draw-window` selection overlay.
+    pub draw_window_overlay: crate::borders::SelectionBoxBuffers,
     /// Active client-initiated Wayland DnD grab.
     pub dnd_active: bool,
     /// Optional icon surface supplied by the drag source.
@@ -613,6 +619,9 @@ impl EvaWM {
             libinput_devices: HashSet::new(),
 
             drag: None,
+            canvas_resize_finish: None,
+            pending_draw_window: None,
+            draw_window_overlay: crate::borders::SelectionBoxBuffers::default(),
             dnd_active: false,
             dnd_icon: None,
             pan_held: false,
@@ -1228,6 +1237,13 @@ impl EvaWM {
 
     /// Finish an interactive canvas resize after the final commit or timeout.
     pub(crate) fn finish_canvas_resize(&mut self, window: &Window) {
+        if self
+            .canvas_resize_finish
+            .as_ref()
+            .is_some_and(|finish| &finish.window == window)
+        {
+            self.canvas_resize_finish = None;
+        }
         if !self.window_states.take_canvas_resizing(window) {
             return;
         }
@@ -1364,6 +1380,10 @@ impl EvaWM {
             && !self.outputs[output_index].workspaces[workspace].is_fullscreen(window)
             && (constrained_width || constrained_height);
 
+        if size.w > 0 && size.h > 0 {
+            self.sync_clamped_canvas_commit(window);
+        }
+
         if size.w > 0
             && size.h > 0
             && self
@@ -1431,6 +1451,7 @@ impl EvaWM {
                 self.mark_full_redraw_output(output_index);
             }
         }
+        self.sync_clamped_scroll_commit(window);
         // Constrained clients can ignore the requested canvas size. Match the
         // canvas rectangle to the committed size on each constrained axis so
         // the border does not surround empty space. A commit at a min/max edge

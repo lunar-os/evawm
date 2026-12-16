@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use smithay::{
     delegate_xdg_decoration, delegate_xdg_shell,
     desktop::{
@@ -27,8 +29,10 @@ use smithay::{
 
 use crate::{
     config::NewWindowPosition,
+    drag::PendingDrawWindow,
     layout::constraints::clamp_client_size,
     state::{EvaWM, UnmappedToplevel},
+    workspace::Mode,
 };
 
 impl XdgShellHandler for EvaWM {
@@ -378,6 +382,73 @@ impl EvaWM {
         self.configure_unmapped_toplevel(&window, wants_fullscreen);
     }
 
+    fn resolve_draw_window_target(&self, pending: &PendingDrawWindow) -> Option<(usize, usize)> {
+        if let Some(found) = self
+            .outputs
+            .iter()
+            .enumerate()
+            .find_map(|(output_index, output)| {
+                output
+                    .workspaces
+                    .iter()
+                    .position(|workspace| workspace.id == pending.workspace_id)
+                    .map(|workspace| (output_index, workspace))
+            })
+        {
+            return Some(found);
+        }
+        let output = self.outputs.get(pending.output)?;
+        Some((pending.output, output.active_workspace))
+    }
+
+    fn window_matches_pending_draw(pending: &PendingDrawWindow, window: &Window) -> bool {
+        let Some(toplevel) = window.toplevel() else {
+            return false;
+        };
+        if toplevel.parent().is_some() {
+            return false;
+        }
+        let (_, app_id) = Self::window_metadata(window);
+        pending.matches_app_id(app_id.as_deref())
+    }
+
+    fn peek_pending_draw_window(
+        &self,
+        window: &Window,
+    ) -> Option<(usize, usize, Rectangle<f64, Logical>)> {
+        let pending = self.pending_draw_window.as_ref()?;
+        if pending.is_expired(Instant::now()) || !Self::window_matches_pending_draw(pending, window)
+        {
+            return None;
+        }
+        let (output, workspace) = self.resolve_draw_window_target(pending)?;
+        if self.outputs[output].workspaces[workspace].mode != Mode::Canvas {
+            return None;
+        }
+        Some((output, workspace, pending.outer_world))
+    }
+
+    fn take_pending_draw_window(
+        &mut self,
+        window: &Window,
+    ) -> Option<(usize, usize, Rectangle<f64, Logical>)> {
+        let now = Instant::now();
+        let pending = self.pending_draw_window.as_ref()?;
+        if pending.is_expired(now) {
+            self.pending_draw_window = None;
+            return None;
+        }
+        if !Self::window_matches_pending_draw(pending, window) {
+            return None;
+        }
+        let pending = self.pending_draw_window.take()?;
+        let (output, workspace) = self.resolve_draw_window_target(&pending)?;
+        if self.outputs[output].workspaces[workspace].mode != Mode::Canvas {
+            return None;
+        }
+        Some((output, workspace, pending.outer_world))
+    }
+
     fn configure_unmapped_toplevel(
         &self,
         window: &Window,
@@ -386,18 +457,29 @@ impl EvaWM {
         let Some(toplevel) = window.toplevel().cloned() else {
             return;
         };
-        let target_output = wants_fullscreen
-            .flatten()
-            .filter(|&index| index < self.outputs.len())
-            .unwrap_or(self.active_output);
         let fullscreen = wants_fullscreen.is_some();
+        let drawn = (!fullscreen)
+            .then(|| self.peek_pending_draw_window(window))
+            .flatten();
+        let target_output = drawn
+            .map(|(output, _, _)| output)
+            .or_else(|| {
+                wants_fullscreen
+                    .flatten()
+                    .filter(|&index| index < self.outputs.len())
+            })
+            .unwrap_or(self.active_output);
         let size = if fullscreen {
             self.fullscreen_size_on_output(target_output)
+        } else if let Some((draw_output, draw_ws, outer_world)) = drawn {
+            let (min_size, max_size) = Self::window_constraints(window);
+            let inset = self.outputs[draw_output].workspaces[draw_ws].frame_inset();
+            drawn_canvas_rect(outer_world, inset, min_size, max_size).1
         } else {
             let (min_size, max_size) = Self::window_constraints(window);
             let output = &self.outputs[target_output];
             let workspace = &output.workspaces[output.active_workspace];
-            if workspace.mode == crate::workspace::Mode::Canvas {
+            if workspace.mode == Mode::Canvas {
                 self.canvas_initial_size(workspace.scroll.working_area, min_size, max_size)
             } else {
                 workspace.scroll.initial_content_size(min_size, max_size)
@@ -436,15 +518,29 @@ impl EvaWM {
         // quickly remapped.
         self.window_states.remove(&window);
 
-        let target_output = wants_fullscreen
-            .flatten()
-            .filter(|&index| index < self.outputs.len())
+        let drawn = wants_fullscreen
+            .is_none()
+            .then(|| self.take_pending_draw_window(&window))
+            .flatten();
+        if drawn.is_some() {
+            self.window_states.suppress_open_animation(&window);
+        }
+        let target_output = drawn
+            .map(|(output, _, _)| output)
+            .or_else(|| {
+                wants_fullscreen
+                    .flatten()
+                    .filter(|&index| index < self.outputs.len())
+            })
             .unwrap_or(self.active_output);
-        let index = self.outputs[target_output].active_workspace;
+        let index = drawn
+            .map(|(_, workspace, _)| workspace)
+            .unwrap_or(self.outputs[target_output].active_workspace);
+        let workspace_visible = index == self.outputs[target_output].active_workspace;
 
         // A new window entering the workspace replaces the fullscreen overlay
         // instead of opening hidden underneath it.
-        if self.outputs[target_output].workspaces[index].has_fullscreen() {
+        if workspace_visible && self.outputs[target_output].workspaces[index].has_fullscreen() {
             self.leave_fullscreen_for_action_on_output(target_output);
         }
 
@@ -452,7 +548,8 @@ impl EvaWM {
         let now = self.animation_now();
         let mode = self.outputs[target_output].workspaces[index].mode;
         let before = (target_output == self.active_output
-            && mode == crate::workspace::Mode::Scroll
+            && workspace_visible
+            && mode == Mode::Scroll
             && wants_fullscreen.is_none())
         .then(|| self.capture_content_world_rects(now));
         let new_window_position = self.config.canvas.new_window_position;
@@ -469,7 +566,8 @@ impl EvaWM {
             let area = self.outputs[target_output].workspaces[index]
                 .scroll
                 .working_area;
-            let clamped = (mode == crate::workspace::Mode::Canvas)
+            let inset = self.outputs[target_output].workspaces[index].frame_inset();
+            let clamped = (mode == Mode::Canvas && drawn.is_none())
                 .then(|| self.canvas_initial_size(area, min_size, max_size));
 
             let output = &mut self.outputs[target_output];
@@ -477,7 +575,14 @@ impl EvaWM {
             output.workspaces[index]
                 .scroll
                 .update_window_constraints(&window, min_size, max_size);
-            if let Some(clamped) = clamped {
+            if let Some((_, _, outer_world)) = drawn {
+                let (rect, clamped) = drawn_canvas_rect(outer_world, inset, min_size, max_size);
+                output.workspaces[index].canvas.insert(window.clone(), rect);
+                new_canvas_size = Some(clamped);
+                if workspace_visible && !move_drag_active {
+                    output.workspaces[index].apply(&mut output.space);
+                }
+            } else if let Some(clamped) = clamped {
                 // Size the new canvas window from the configured working-area
                 // ratios and place it in the current view. Do not apply the
                 // scroll layout here: that would reconfigure every existing
@@ -491,7 +596,7 @@ impl EvaWM {
                 if wants_fullscreen.is_none() {
                     new_canvas_size = Some(clamped);
                 }
-                if !move_drag_active {
+                if workspace_visible && !move_drag_active {
                     output.workspaces[index].apply(&mut output.space);
                 }
             }
@@ -505,16 +610,19 @@ impl EvaWM {
         if wants_fullscreen.is_some() {
             self.set_fullscreen_window_on_output(target_output, Some(window.clone()), false);
         } else {
-            if mode == crate::workspace::Mode::Scroll {
+            if workspace_visible && mode == Mode::Scroll {
                 self.apply_layout_output(target_output);
                 if let Some(before) = before {
                     self.start_pending_layout_transitions(&before, now, true);
                 }
             }
-            if target_output == self.active_output {
+            if target_output == self.active_output && workspace_visible {
                 let serial = SERIAL_COUNTER.next_serial();
                 self.focus_window(Some(&window), serial);
             } else {
+                if !workspace_visible {
+                    self.outputs[target_output].workspaces[index].set_focus(Some(window.clone()));
+                }
                 self.notify_ipc();
             }
         }
@@ -716,6 +824,26 @@ impl EvaWM {
     }
 }
 
+/// Convert a drawn outer world rectangle (including borders) into a Canvas
+/// content rectangle and integer client configure size.
+pub(crate) fn drawn_canvas_rect(
+    outer_world: Rectangle<f64, Logical>,
+    inset: f64,
+    min_size: Size<i32, Logical>,
+    max_size: Size<i32, Logical>,
+) -> (Rectangle<f64, Logical>, Size<i32, Logical>) {
+    let requested = Size::<i32, Logical>::from((
+        (outer_world.size.w - 2.0 * inset).round().max(1.0) as i32,
+        (outer_world.size.h - 2.0 * inset).round().max(1.0) as i32,
+    ));
+    let clamped = clamp_client_size(requested, min_size, max_size, false);
+    let rect = Rectangle::new(
+        outer_world.loc + smithay::utils::Point::from((inset, inset)),
+        Size::from((f64::from(clamped.w), f64::from(clamped.h))),
+    );
+    (rect, clamped)
+}
+
 /// Place a new canvas window in the visible working area, optionally centered
 /// under the cursor. Clamps to the view so it cannot open off-screen.
 fn canvas_new_window_rect(
@@ -748,7 +876,7 @@ fn canvas_new_window_rect(
 
 #[cfg(test)]
 mod tests {
-    use super::canvas_new_window_rect;
+    use super::{canvas_new_window_rect, drawn_canvas_rect};
     use crate::config::NewWindowPosition;
     use smithay::utils::{Point, Rectangle, Size};
 
@@ -824,5 +952,24 @@ mod tests {
             None,
         );
         assert_eq!(rect.loc, Point::from((0.0, 0.0)));
+    }
+
+    #[test]
+    fn drawn_canvas_rect_insets_for_borders_and_clamps_client_constraints() {
+        let outer = Rectangle::new(Point::from((120.0, 80.0)), Size::from((500.0, 300.0)));
+        let (rect, size) = drawn_canvas_rect(outer, 6.0, Size::from((0, 0)), Size::from((0, 0)));
+        assert_eq!(rect.loc, Point::from((126.0, 86.0)));
+        assert_eq!(rect.size, Size::from((488.0, 288.0)));
+        assert_eq!(size, Size::from((488, 288)));
+
+        // Re-expanding by the border inset matches the exact painted box.
+        assert_eq!(rect.loc.x - 6.0, outer.loc.x);
+        assert_eq!(rect.size.w + 12.0, outer.size.w);
+
+        // Client min/max constraints are still respected.
+        let (clamped_rect, clamped_size) =
+            drawn_canvas_rect(outer, 6.0, Size::from((600, 100)), Size::from((0, 250)));
+        assert_eq!(clamped_size, Size::from((600, 250)));
+        assert_eq!(clamped_rect.size, Size::from((600.0, 250.0)));
     }
 }

@@ -39,6 +39,18 @@ mod tests {
         assert_eq!(config.canvas.pan_step, 200.0);
         assert_eq!(config.canvas.pan_button, MouseButton::None);
         assert_eq!(config.canvas.mod_button, MouseButton::None);
+        assert!(!config.input.mouse.clamp_cursor_to_resize);
+        assert_eq!(config.draw_window, DrawWindowConfig::default());
+        assert!(matches!(
+            config.find_button_bind(
+                Modifiers {
+                    logo: true,
+                    ..Modifiers::default()
+                },
+                BindButton::Middle,
+            ),
+            Some(Action::DrawWindow)
+        ));
         assert_eq!(config.cursor.size, 24);
         assert_eq!(
             config.animations,
@@ -873,5 +885,113 @@ mod tests {
             .is_err()
         );
         assert!(Config::parse("output \"DP-1\" { position x=100; }").is_err());
+    }
+
+    #[test]
+    fn clamp_cursor_to_resize_and_draw_window_config_parse_and_inherit_colors() {
+        let config = Config::parse(
+            r##"
+            input {
+                mouse {
+                    clamp-cursor-to-resize true
+                }
+            }
+            layout {
+                inner-border {
+                    active-color "#4080c0"
+                }
+            }
+            draw-window {
+                command "alacritty" "--class" "draw-term"
+                app-id "draw-term"
+                min-size 48
+                opacity 0.25
+                border-width 3
+            }
+            binds {
+                Mod+MouseMiddle { draw-window; }
+                Mod+Shift+MouseBack { toggle-overview; }
+            }
+            "##,
+        )
+        .expect("config parses");
+
+        assert!(config.input.mouse.clamp_cursor_to_resize);
+        assert_eq!(
+            config.draw_window.command,
+            vec!["alacritty", "--class", "draw-term"]
+        );
+        assert_eq!(config.draw_window.app_id, "draw-term");
+        assert_eq!(config.draw_window.min_size, 48);
+        assert!((config.draw_window.opacity - 0.25).abs() < 1e-6);
+        assert_eq!(config.draw_window.border_width, 3.0);
+        assert!(config.draw_window.fill_color.is_none());
+        assert!(config.draw_window.border_color.is_none());
+
+        // Omitted colors inherit layout.inner-border.active-color, with opacity
+        // scaling only the fill color.
+        let active = config.layout.borders.inner.active;
+        assert_eq!(config.draw_window_border_color(), active);
+        assert_eq!(config.draw_window_fill_color(), active * 0.25);
+
+        let mod_only = Modifiers {
+            logo: true,
+            ..Modifiers::default()
+        };
+        assert!(matches!(
+            config.find_button_bind(mod_only, BindButton::Middle),
+            Some(Action::DrawWindow)
+        ));
+        let mod_shift = Modifiers {
+            logo: true,
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert!(matches!(
+            config.find_button_bind(mod_shift, BindButton::Back),
+            Some(Action::ToggleOverview)
+        ));
+
+        // Explicit color override and empty-string reset back to inherit.
+        let mut overridden = config;
+        overridden
+            .apply(
+                r##"
+                draw-window {
+                    fill-color "#ff0000"
+                    border-color "#00ff00"
+                    opacity 1.5
+                    min-size 0
+                    app-id ""
+                }
+                "##,
+            )
+            .expect("override parses");
+        assert!(overridden.draw_window.fill_color.is_some());
+        assert!(overridden.draw_window.border_color.is_some());
+        assert!((overridden.draw_window.opacity - 1.0).abs() < 1e-6);
+        assert_eq!(overridden.draw_window.min_size, 1);
+        assert!(overridden.draw_window.app_id.is_empty());
+
+        overridden
+            .apply(r##"draw-window { fill-color ""; border-color ""; }"##)
+            .expect("reset parses");
+        assert!(overridden.draw_window.fill_color.is_none());
+        assert!(overridden.draw_window.border_color.is_none());
+    }
+
+    #[test]
+    fn draw_window_action_requires_mouse_button_trigger() {
+        assert!(
+            Config::parse(
+                r#"
+                strict true
+                binds {
+                    Mod+D { draw-window; }
+                }
+                "#
+            )
+            .is_err()
+        );
     }
 }

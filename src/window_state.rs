@@ -432,6 +432,15 @@ impl WindowStates {
         }
     }
 
+    /// Skip the `window-open` animation for a newly mapped window (used by
+    /// `draw-window`, where the user already painted the exact frame).
+    pub fn suppress_open_animation(&mut self, window: &Window) {
+        let entry = self.windows.entry(window.clone()).or_default();
+        entry.started = true;
+        entry.open = None;
+        entry.open_snapshot = crate::snapshot::SnapshotBuffer::default();
+    }
+
     /// Drop transient open/resize/layout animations. Close snapshots are left
     /// alone so their fade-out can still finish.
     pub fn settle_transitions(&mut self, window: &Window) {
@@ -966,5 +975,31 @@ mod tests {
         assert!(later.size_changed);
         assert!(later.resized);
         assert!(entry.resize.is_some());
+    }
+
+    #[test]
+    fn suppressed_open_skips_open_animation_on_first_commit() {
+        let mut entry = WindowAnimation {
+            started: true,
+            ..WindowAnimation::default()
+        };
+        let wall_now = Instant::now();
+        let context = CommitContext {
+            animations_off: false,
+            open: OpenAnimationConfig {
+                animation: AnimationConfig::easing(150, crate::animation::Curve::Linear),
+                scale_from: 0.75,
+                opacity_from: 0.0,
+            },
+            resize: AnimationConfig::easing(150, crate::animation::Curve::Linear),
+            window_drag_active: false,
+        };
+
+        let first = entry.on_commit(Size::from((500, 300)), 0.0, wall_now, context);
+        assert!(first.size_changed);
+        assert!(!first.resized);
+        assert!(entry.open.is_none());
+        assert!(entry.resize.is_none());
+        assert_eq!(entry.last_size, Some(Size::from((500, 300))));
     }
 }

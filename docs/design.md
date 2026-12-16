@@ -46,7 +46,7 @@ EvaWM
 │       ├── view_x / view_y: AnimatedValue
 │       └── overview_zoom: AnimatedValue
 ├── window_states: WindowStates       // open/close/resize/transition animations + border cache
-├── drag: Option<Drag>                // move, resize, canvas pan
+├── drag: Option<Drag>                // move, resize, canvas pan, draw-window
 ├── xwayland: Option<XwaylandServer>  // lazy xwayland-satellite sockets
 └── ipc_server: Option<IpcServer>     // native JSON Unix socket
 ```
@@ -78,6 +78,8 @@ EvaWM
 - `maximize-column` fills the current viewport (preserving gaps and exclusive
   zones) without moving the camera, and restores the previous rectangle on a
   second press.
+- `draw-window` (default `Mod+MouseMiddle`) lets the user paint a rectangle in
+  the working area and spawns a configured window directly into that outer frame.
 
 ### Mode Switching (`Scroll ↔ Canvas`)
 

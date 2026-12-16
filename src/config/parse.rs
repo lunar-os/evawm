@@ -23,8 +23,9 @@ use crate::animation::{AnimationConfig, AnimationsConfig, Curve, Kind, OpenAnima
 use crate::workspace::Mode;
 
 use super::{
-    AccelProfile, BorderConfig, Config, CursorConfig, DEFAULT_CONFIG, MouseButton,
-    NewWindowPosition, OutputConfig, OutputModeConfig, XwaylandConfig, binds::BindsPart,
+    AccelProfile, BorderConfig, Config, CursorConfig, DEFAULT_CONFIG, DrawWindowConfig,
+    MouseButton, NewWindowPosition, OutputConfig, OutputModeConfig, XwaylandConfig,
+    binds::BindsPart,
 };
 
 // KDL v1 config parser. Section structs are partial overrides: omitted fields
@@ -153,6 +154,10 @@ impl<S: ErrorSpan> DecodeChildren<S> for ConfigPart {
                 "xwayland" => {
                     let part = XwaylandPart::decode_node(node, ctx)?;
                     part.apply(&mut state.config.borrow_mut().xwayland);
+                }
+                "draw-window" => {
+                    let part = DrawWindowPart::decode_node(node, ctx)?;
+                    part.apply(&mut state.config.borrow_mut().draw_window);
                 }
                 "output" => {
                     let part = OutputPart::decode_node(node, ctx)?;
@@ -488,6 +493,34 @@ impl<S: ErrorSpan> DecodeScalar<S> for ColorValue {
         match &**value {
             Literal::String(text) => parse_color(text)
                 .map(ColorValue)
+                .map_err(|err| conversion_error(value, err.to_string())),
+            _ => Err(DecodeError::scalar_kind(DecodeKind::String, value)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct OptionalColorValue(Option<Color32F>);
+
+impl<S: ErrorSpan> DecodeScalar<S> for OptionalColorValue {
+    fn type_check(type_name: &Option<Spanned<knuffel::ast::TypeName, S>>, ctx: &mut KdlContext<S>) {
+        if let Some(type_name) = type_name {
+            ctx.emit_error(DecodeError::unexpected(
+                type_name,
+                "type name",
+                "no type name expected for a color",
+            ));
+        }
+    }
+
+    fn raw_decode(
+        value: &Spanned<Literal, S>,
+        _ctx: &mut KdlContext<S>,
+    ) -> std::result::Result<Self, DecodeError<S>> {
+        match &**value {
+            Literal::String(text) if text.is_empty() => Ok(Self(None)),
+            Literal::String(text) => parse_color(text)
+                .map(|color| Self(Some(color)))
                 .map_err(|err| conversion_error(value, err.to_string())),
             _ => Err(DecodeError::scalar_kind(DecodeKind::String, value)),
         }
@@ -836,6 +869,8 @@ struct MousePart {
     pan_button: Option<MouseButton>,
     #[knuffel(child, unwrap(argument))]
     mod_button: Option<MouseButton>,
+    #[knuffel(child)]
+    clamp_cursor_to_resize: Option<Flag>,
     #[knuffel(children)]
     _unknown: Vec<UnknownChild>,
 }
@@ -928,6 +963,9 @@ impl InputPart {
             }
             if let Some(button) = mouse.mod_button {
                 config.canvas.mod_button = button;
+            }
+            if let Some(flag) = mouse.clamp_cursor_to_resize {
+                config.input.mouse.clamp_cursor_to_resize = flag.0;
             }
         }
         if let Some(touchpad) = &self.touchpad {
@@ -1108,6 +1146,54 @@ impl XwaylandPart {
     fn apply(&self, config: &mut XwaylandConfig) {
         if let Some(enabled) = self.enabled {
             config.enabled = enabled.0;
+        }
+    }
+}
+
+#[derive(knuffel::Decode, Default)]
+struct DrawWindowPart {
+    #[knuffel(child)]
+    command: Option<SpawnPart>,
+    #[knuffel(child, unwrap(argument))]
+    app_id: Option<String>,
+    #[knuffel(child, unwrap(argument))]
+    min_size: Option<i32>,
+    #[knuffel(child, unwrap(argument))]
+    fill_color: Option<OptionalColorValue>,
+    #[knuffel(child, unwrap(argument))]
+    opacity: Option<FloatValue>,
+    #[knuffel(child, unwrap(argument))]
+    border_color: Option<OptionalColorValue>,
+    #[knuffel(child, unwrap(argument))]
+    border_width: Option<FloatValue>,
+    #[knuffel(children)]
+    _unknown: Vec<UnknownChild>,
+}
+
+impl DrawWindowPart {
+    fn apply(&self, config: &mut DrawWindowConfig) {
+        if let Some(command) = &self.command
+            && !command.args.is_empty()
+        {
+            config.command = command.args.clone();
+        }
+        if let Some(app_id) = &self.app_id {
+            config.app_id = app_id.clone();
+        }
+        if let Some(min_size) = self.min_size {
+            config.min_size = min_size.max(1);
+        }
+        if let Some(color) = self.fill_color {
+            config.fill_color = color.0;
+        }
+        if let Some(opacity) = self.opacity {
+            config.opacity = opacity.0.clamp(0.0, 1.0) as f32;
+        }
+        if let Some(color) = self.border_color {
+            config.border_color = color.0;
+        }
+        if let Some(width) = self.border_width {
+            config.border_width = width.0.max(0.0);
         }
     }
 }

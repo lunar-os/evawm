@@ -191,6 +191,17 @@ impl OutputState {
         )
     }
 
+    /// Map a workspace world coordinate into output-local screen space,
+    /// applying the current Overview zoom around `overview_pivot`.
+    pub fn overview_world_to_screen(&self, world: Point<f64, Logical>) -> Point<f64, Logical> {
+        overview_world_to_screen(
+            world,
+            self.overview_pivot(),
+            self.camera_location(),
+            self.overview_zoom.value,
+        )
+    }
+
     /// World-space rectangle visible on this output at its current Overview
     /// zoom. Used for window culling and frame-callback visibility.
     pub fn visible_world_viewport(&self) -> Rectangle<f64, Logical> {
@@ -429,6 +440,19 @@ pub(crate) fn overview_screen_to_world(
     let zoom = zoom.max(0.05);
     let unscaled = pivot + Point::from(((screen.x - pivot.x) / zoom, (screen.y - pivot.y) / zoom));
     camera + unscaled
+}
+
+/// Apply Overview zoom around `pivot`: maps a workspace world coordinate into
+/// output-local screen space.
+pub(crate) fn overview_world_to_screen(
+    world: Point<f64, Logical>,
+    pivot: Point<f64, Logical>,
+    camera: Point<f64, Logical>,
+    zoom: f64,
+) -> Point<f64, Logical> {
+    let zoom = zoom.max(0.05);
+    let unscaled = world - camera;
+    pivot + Point::from(((unscaled.x - pivot.x) * zoom, (unscaled.y - pivot.y) * zoom))
 }
 
 /// Visible world rectangle for `output_size` at Overview `zoom` around `pivot`.
@@ -864,6 +888,19 @@ mod tests {
             overview_screen_to_world(Point::from((120.0, 340.0)), pivot, camera, 1.0),
             Point::from((320.0, 240.0))
         );
+    }
+
+    #[test]
+    fn overview_world_to_screen_round_trips_with_screen_to_world() {
+        let pivot = Point::from((960.0, 560.0));
+        let camera = Point::from((200.0, -100.0));
+        for zoom in [1.0, 0.5, 0.25] {
+            let screen = Point::from((412.5, 789.25));
+            let world = overview_screen_to_world(screen, pivot, camera, zoom);
+            let back = overview_world_to_screen(world, pivot, camera, zoom);
+            assert!((back.x - screen.x).abs() < 1e-9);
+            assert!((back.y - screen.y).abs() < 1e-9);
+        }
     }
 
     #[test]

@@ -52,6 +52,7 @@ render_elements! {
 render_elements! {
     pub OutputRenderElements<=GlesRenderer>;
     Pointer=PointerRenderElement,
+    Overlay=SolidColorRenderElement,
     Layer=WaylandSurfaceRenderElement<GlesRenderer>,
     Window=WindowInnerRenderElements,
     OverviewWindow=RescaleRenderElement<WindowInnerRenderElements>,
@@ -355,9 +356,19 @@ pub fn build_elements_for_output(
         }
     }
 
+    let draw_box = state.active_draw_window_box(output_index);
+    if let Some(rect) = draw_box {
+        let fill_color = state.config.draw_window_fill_color();
+        let border_color = state.config.draw_window_border_color();
+        let border_width = state.config.draw_window.border_width.max(0.0).round() as i32;
+        state
+            .draw_window_overlay
+            .update(rect.size, border_width, fill_color, border_color);
+    }
+
     let output = &state.outputs[output_index].output;
     let mut elements: Vec<OutputRenderElements> =
-        Vec::with_capacity(above_top_elements.len() + window_elements.len() + 4);
+        Vec::with_capacity(above_top_elements.len() + window_elements.len() + 9);
 
     // Top-to-bottom: the damage tracker renders the list in reverse. Fullscreen
     // windows go above the Top layer (bars) but below Overlay (launchers).
@@ -423,6 +434,37 @@ pub fn build_elements_for_output(
         elements.extend(rendered.into_iter().map(OutputRenderElements::Layer));
     }
     layer::add_layer_elements(renderer, output, WlrLayer::Overlay, scale, &mut elements);
+    if let Some(rect) = draw_box {
+        let origin = rect.loc.to_f64().to_physical(scale).to_i32_round();
+        for strip in state.draw_window_overlay.border.strips() {
+            if !strip.is_visible() {
+                continue;
+            }
+            let offset = strip.rect.loc.to_f64().to_physical(scale).to_i32_round();
+            elements.push(OutputRenderElements::Overlay(
+                SolidColorRenderElement::from_buffer(
+                    &strip.buffer,
+                    origin + offset,
+                    scale,
+                    1.0,
+                    Kind::Unspecified,
+                ),
+            ));
+        }
+        let fill = &state.draw_window_overlay.fill;
+        if fill.is_visible() && state.config.draw_window.opacity > 0.0 {
+            let offset = fill.rect.loc.to_f64().to_physical(scale).to_i32_round();
+            elements.push(OutputRenderElements::Overlay(
+                SolidColorRenderElement::from_buffer(
+                    &fill.buffer,
+                    origin + offset,
+                    scale,
+                    1.0,
+                    Kind::Unspecified,
+                ),
+            ));
+        }
+    }
     elements.extend(above_top_elements.into_iter().map(wrap_window));
     layer::add_layer_elements(renderer, output, WlrLayer::Top, scale, &mut elements);
     elements.extend(window_elements.into_iter().map(wrap_window));

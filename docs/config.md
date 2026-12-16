@@ -74,6 +74,7 @@ input {
         middle-emulation false
         pan-button "none"
         mod-button "none"
+        clamp-cursor-to-resize false
     }
     touchpad {
         tap true
@@ -96,6 +97,10 @@ input {
   Leaving them `"none"` keeps browser back/forward buttons free for apps;
   `Mod+LMB` (move), `Mod+RMB` (resize), and `Mod+Shift+LMB` (canvas pan)
   always work.
+- `clamp-cursor-to-resize` (default `false`): when enabled, `Mod+RMB` picks the
+  nearest corner by quadrant (bottom corners for top-pinned Scroll tiles) and
+  holds the cursor on the resized outer frame corner throughout the drag, even
+  when a client clamps or resizes in cell increments.
 - Presence flags can be written bare (`tap`) or with an explicit boolean
   (`tap false`).
 
@@ -113,6 +118,36 @@ first X11 client connects. If `xwayland-satellite` is missing or lacks
 `-listenfd` support, EvaWM warns and continues without X11. Live reload can
 enable or disable XWayland; disabling it stops the satellite and closes X11
 clients.
+
+### `draw-window`
+
+```kdl
+draw-window {
+    command "foot" "--app-id=evawm-draw-window"
+    app-id "evawm-draw-window"
+    min-size 64
+    // fill-color "#ffffff"
+    opacity 0.2
+    // border-color "#ffffff"
+    border-width 2
+}
+```
+
+Configures the `draw-window` mouse bind (Canvas mode only). Holding the bound
+mouse button and dragging paints a clamped selection rectangle; releasing spawns
+`command` and places the matching newly mapped top-level window directly into
+that outer frame without an open animation (with a 5-second timeout). Press
+`Escape` to cancel.
+
+- `command`: program and arguments to spawn.
+- `app-id`: only claim a newly mapped top-level window with this `app_id`; set
+  `""` to claim the next mapped non-transient top-level window.
+- `min-size`: minimum width and height in logical pixels (default `64`); smaller
+  drags cancel without spawning.
+- `fill-color` / `border-color`: hex colors (`#rrggbb` or `#rrggbbaa`). Omitting
+  either (or setting `""`) inherits `layout.inner-border.active-color`.
+- `opacity`: `0.0..=1.0` fill translucency multiplier (default `0.2`).
+- `border-width`: selection outline thickness in logical pixels (default `2`).
 
 ### `layout`
 
@@ -225,6 +260,7 @@ binds {
     Mod+Q { close-window; }
     Mod+B { toggle-canvas; }
     Mod+O { toggle-overview; }
+    Mod+MouseMiddle { draw-window; }
     Mod+WheelScrollDown { open-overview; }
     Mod+WheelScrollUp { close-overview; }
 }
@@ -234,8 +270,10 @@ Defining a `binds` block replaces any previously defined bind set wholesale
 (whether from embedded defaults or an earlier include). Modifier names are
 `Mod` (alias `Super`, `Logo`, `Win` — mapped to Alt under `--nested-mod alt`),
 `Ctrl` (`Control`), `Alt`, and `Shift`. Wheel triggers (`WheelScrollUp`,
-`WheelScrollDown`, `WheelScrollLeft`, `WheelScrollRight`) work with modifiers
-just like keys.
+`WheelScrollDown`, `WheelScrollLeft`, `WheelScrollRight`) and mouse button
+triggers (`MouseLeft`, `MouseRight`, `MouseMiddle`, `MouseBack`,
+`MouseForward`) work with modifiers just like keys. `draw-window` must be bound
+to a mouse button.
 
 See [`config/config.kdl`](../config/config.kdl) for the default bind set.
 Additional actions/aliases also supported in `binds`:
@@ -260,6 +298,7 @@ You can also trigger a reload manually with `reload-config` or
 | `layout.canvas.pan-step`, `layout.canvas.move-step` | yes |
 | `layout.default-mode` | new workspaces only |
 | `layout.canvas.new-window-*` | new canvas windows only |
+| `draw-window` | yes |
 | `xwayland.enabled` | yes |
 | `output` mode/position/transform/off | restart required |
 | `startup` commands | first startup only |

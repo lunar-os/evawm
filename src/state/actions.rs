@@ -254,6 +254,7 @@ impl EvaWM {
             | Action::PanCameraUp(_)
             | Action::PanCameraDown(_)
             | Action::HomeCanvas
+            | Action::DrawWindow
             | Action::ToggleOverview
             | Action::OpenOverview
             | Action::CloseOverview

@@ -57,6 +57,9 @@ input {
         // This is for my personal use where i like using the side buttons on my mouse as a button for panning and a button to act as 'mod' for moving/resizing.
         pan-button "none"
         mod-button "none"
+
+        // Snap and hold the cursor on the resized corner during interactive resize.
+        clamp-cursor-to-resize false
     }
 
     touchpad {
@@ -75,6 +78,15 @@ input {
 xwayland {
     // Starts xwayland-satellite on demand.
     enabled true
+}
+
+draw-window {
+    command "foot" "--app-id=evawm-draw-window"
+    app-id "evawm-draw-window"
+    min-size 64
+    // fill-color and border-color inherit layout.inner-border.active-color when omitted.
+    opacity 0.2
+    border-width 2
 }
 
 layout {
@@ -273,8 +285,9 @@ binds {
 
     // Canvas & Overview
 
-    Mod+B        { toggle-canvas; }
-    Mod+O        { toggle-overview; }
+    Mod+B           { toggle-canvas; }
+    Mod+O           { toggle-overview; }
+    Mod+MouseMiddle { draw-window; }
     Mod+Alt+Left  { pan-camera "left"; }
     Mod+Alt+Right { pan-camera "right"; }
     Mod+Alt+Up    { pan-camera "up"; }

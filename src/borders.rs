@@ -111,6 +111,41 @@ impl BorderRing {
 }
 
 #[derive(Default)]
+pub struct SelectionBoxBuffers {
+    pub fill: BorderStrip,
+    pub border: BorderRing,
+}
+
+impl SelectionBoxBuffers {
+    /// Update the translucent fill and four non-overlapping border strips for
+    /// a `draw-window` rubber-band box.
+    pub fn update(
+        &mut self,
+        size: Size<i32, Logical>,
+        border_width: i32,
+        fill_color: Color32F,
+        border_color: Color32F,
+    ) {
+        let w = size.w.max(0);
+        let h = size.h.max(0);
+        if w == 0 || h == 0 {
+            let empty = Rectangle::from_size(Size::from((0, 0)));
+            self.fill.update(empty, fill_color);
+            self.border.update(0, Size::from((0, 0)), 0, border_color);
+            return;
+        }
+        let bw = border_width.max(0).min(w / 2).min(h / 2);
+        self.border.update(0, Size::from((w, h)), bw, border_color);
+        let inner_w = (w - 2 * bw).max(0);
+        let inner_h = (h - 2 * bw).max(0);
+        self.fill.update(
+            Rectangle::new(Point::from((bw, bw)), Size::from((inner_w, inner_h))),
+            fill_color,
+        );
+    }
+}
+
+#[derive(Default)]
 pub struct BorderBuffers {
     pub outer: BorderRing,
     pub middle: BorderRing,
@@ -319,5 +354,54 @@ mod tests {
                 .iter()
                 .all(|strip| !strip.is_visible())
         );
+    }
+
+    #[test]
+    fn selection_box_separates_fill_and_non_overlapping_border() {
+        let mut box_buf = SelectionBoxBuffers::default();
+        let fill = Color32F::new(0.2, 0.2, 0.2, 0.2);
+        let border = Color32F::new(1.0, 1.0, 1.0, 1.0);
+
+        box_buf.update(Size::from((100, 60)), 2, fill, border);
+        assert_eq!(
+            box_buf.border.top.rect,
+            Rectangle::new((0, 0).into(), (100, 2).into())
+        );
+        assert_eq!(
+            box_buf.border.bottom.rect,
+            Rectangle::new((0, 58).into(), (100, 2).into())
+        );
+        assert_eq!(
+            box_buf.border.left.rect,
+            Rectangle::new((0, 2).into(), (2, 56).into())
+        );
+        assert_eq!(
+            box_buf.border.right.rect,
+            Rectangle::new((98, 2).into(), (2, 56).into())
+        );
+        assert_eq!(
+            box_buf.fill.rect,
+            Rectangle::new((2, 2).into(), (96, 56).into())
+        );
+
+        // Zero border width gives the full box to the fill.
+        box_buf.update(Size::from((100, 60)), 0, fill, border);
+        assert!(box_buf.border.strips().iter().all(|s| !s.is_visible()));
+        assert_eq!(
+            box_buf.fill.rect,
+            Rectangle::new((0, 0).into(), (100, 60).into())
+        );
+
+        // Tiny box clamps border thickness without negative interior size.
+        box_buf.update(Size::from((3, 3)), 4, fill, border);
+        assert_eq!(
+            box_buf.fill.rect,
+            Rectangle::new((1, 1).into(), (1, 1).into())
+        );
+
+        // Empty box hides all elements.
+        box_buf.update(Size::from((0, 50)), 2, fill, border);
+        assert!(!box_buf.fill.is_visible());
+        assert!(box_buf.border.strips().iter().all(|s| !s.is_visible()));
     }
 }

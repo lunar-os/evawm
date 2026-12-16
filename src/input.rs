@@ -21,17 +21,31 @@ use smithay::{
 
 use crate::{
     config::{
-        AccelProfile as ConfigAccelProfile, InputConfig, Modifiers, MouseButton, WheelDirection,
+        AccelProfile as ConfigAccelProfile, Action, BindButton, InputConfig, Modifiers,
+        MouseButton, WheelDirection,
     },
-    drag::Drag,
-    layout::resize_edges,
+    drag::{Drag, ResizeClamp, outer_rect_anchor, outer_rect_corner},
+    layout::{resize_corner_edges, resize_edges},
     state::EvaWM,
+    workspace::canvas_pixel_size,
 };
 
 type LibinputDevice = smithay::reexports::input::Device;
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
+const BTN_MIDDLE: u32 = 0x112;
+
+fn bind_button_from_code(code: u32) -> Option<BindButton> {
+    match code {
+        BTN_LEFT => Some(BindButton::Left),
+        BTN_RIGHT => Some(BindButton::Right),
+        BTN_MIDDLE => Some(BindButton::Middle),
+        0x113 | 0x116 => Some(BindButton::Back),
+        0x114 | 0x115 => Some(BindButton::Forward),
+        _ => None,
+    }
+}
 
 fn is_mod_keysym(keysym: Keysym, nested_mod_alt: bool) -> bool {
     if nested_mod_alt {
@@ -376,6 +390,15 @@ impl EvaWM {
 
                         let modified = keysym.modified_sym();
                         let raw = keysym.raw_latin_sym_or_raw_current_sym();
+                        if pressed && (modified == Keysym::Escape || raw == Some(Keysym::Escape)) {
+                            if matches!(state.drag, Some(Drag::DrawWindow { .. })) {
+                                state.cancel_drag();
+                                return FilterResult::Intercept(());
+                            }
+                            if state.drag.is_none() && state.cancel_pending_draw_window() {
+                                return FilterResult::Intercept(());
+                            }
+                        }
                         if !pressed
                             && (is_mod_keysym(modified, state.nested_mod_alt)
                                 || raw.is_some_and(|sym| is_mod_keysym(sym, state.nested_mod_alt)))
@@ -457,6 +480,14 @@ impl EvaWM {
                     self.commit_mru_cycle();
                 }
 
+                if !pressed && self.drag.as_ref().is_some_and(|d| d.button() == button) {
+                    self.end_drag();
+                    return;
+                }
+                if self.drag.is_some() {
+                    return;
+                }
+
                 let mods = self.keyboard.modifier_state();
                 let mod_key = if self.nested_mod_alt {
                     mods.alt
@@ -465,6 +496,27 @@ impl EvaWM {
                 };
                 let mod_active = mod_key || self.extra_mod_held;
                 let mod_shift_pan = mod_key && mods.shift;
+                let modifiers = Modifiers {
+                    logo: mod_active,
+                    ctrl: mods.ctrl,
+                    alt: if self.nested_mod_alt { false } else { mods.alt },
+                    shift: mods.shift,
+                };
+
+                if pressed
+                    && (self.overview_open || !self.keyboard_shortcuts_inhibited())
+                    && let Some(bind_button) = bind_button_from_code(button)
+                    && let Some(action) = self
+                        .config
+                        .find_button_bind(modifiers, bind_button)
+                        .cloned()
+                {
+                    match action {
+                        Action::DrawWindow => self.begin_draw_window(button),
+                        other => self.execute_action(other),
+                    }
+                    return;
+                }
 
                 let world = self
                     .output_state()
@@ -502,7 +554,6 @@ impl EvaWM {
                 }
                 if pressed
                     && mod_active
-                    && self.drag.is_none()
                     && !fullscreen
                     && self.layer_above_windows(self.pointer_pos).is_none()
                     && (button == BTN_LEFT || button == BTN_RIGHT)
@@ -515,64 +566,130 @@ impl EvaWM {
                         let world = self
                             .output_state()
                             .overview_screen_to_world(self.pointer_pos);
+                        let clamp_cursor = self.config.input.mouse.clamp_cursor_to_resize;
                         if button == BTN_LEFT {
                             self.begin_window_move(&window, button);
                         } else if self.active_mode() == crate::workspace::Mode::Canvas {
                             if self.window_is_fixed_size(&window) {
                                 return;
                             }
-                            let Some(rect) = self.workspaces()[self.active_workspace()]
-                                .canvas
-                                .rect(&window)
+                            let source_output = self.active_output;
+                            let source_workspace = self.active_workspace();
+                            let Some(rect) =
+                                self.workspaces()[source_workspace].canvas.rect(&window)
                             else {
                                 return;
                             };
-                            let edges = resize_edges(world - rect.loc, rect.size.w, rect.size.h);
-                            if edges.is_empty() {
-                                self.request_redraw();
-                                return;
-                            }
+                            let (edges, clamp) = if clamp_cursor {
+                                let outer = self
+                                    .window_rendered_outer_rect(
+                                        source_output,
+                                        source_workspace,
+                                        &window,
+                                    )
+                                    .unwrap_or(rect);
+                                let edges = resize_corner_edges(
+                                    world - outer.loc,
+                                    outer.size.w,
+                                    outer.size.h,
+                                    true,
+                                );
+                                let committed = window.geometry().size;
+                                let last_configured = if committed.w > 0 && committed.h > 0 {
+                                    committed
+                                } else {
+                                    canvas_pixel_size(rect)
+                                };
+                                (
+                                    edges,
+                                    Some(ResizeClamp {
+                                        virtual_corner: outer_rect_corner(outer, edges),
+                                        outer_anchor: outer_rect_anchor(outer, edges),
+                                        last_configured,
+                                    }),
+                                )
+                            } else {
+                                let edges =
+                                    resize_edges(world - rect.loc, rect.size.w, rect.size.h);
+                                if edges.is_empty() {
+                                    self.request_redraw();
+                                    return;
+                                }
+                                (edges, None)
+                            };
                             self.set_drag_cursor(edges.cursor_icon());
                             self.begin_mouse_resize(&window);
                             self.window_states.begin_canvas_resize(&window);
                             let output = self.output_state_mut();
                             let x = output.view_x.value;
                             output.view_x.snap(x);
+                            if clamp.is_some() {
+                                let y = output.view_y.value;
+                                output.view_y.snap(y);
+                                output.map_output();
+                            }
                             self.drag = Some(Drag::CanvasResize {
                                 window: window.clone(),
-                                source_output: self.active_output,
-                                source_workspace: self.active_workspace(),
+                                source_output,
+                                source_workspace,
                                 button,
                                 start: world,
                                 initial: rect,
                                 edges,
+                                clamp,
                             });
                             self.clear_pointer_focus(event.time_msec());
+                            if clamp_cursor {
+                                self.snap_pointer_to_resize_corner(event.time_msec());
+                            }
                         } else if let Some((index, tile)) = self.active_layout().tile_index(&window)
                         {
                             if self.window_is_fixed_size(&window) {
                                 return;
                             }
+                            let source_output = self.active_output;
+                            let source_workspace = self.active_workspace();
                             let Some(tile_rect) = self.active_layout().tile_rect(&window) else {
                                 return;
                             };
-                            let edges = resize_edges(
-                                world - tile_rect.loc,
-                                tile_rect.size.w,
-                                tile_rect.size.h,
-                            );
-                            if edges.is_empty() {
-                                // Middle third on both axes: niri does not
-                                // start an interactive resize.
-                                self.request_redraw();
-                                return;
-                            }
+                            let edges = if clamp_cursor {
+                                let outer = self
+                                    .window_rendered_outer_rect(
+                                        source_output,
+                                        source_workspace,
+                                        &window,
+                                    )
+                                    .unwrap_or(tile_rect);
+                                // Tile 0's top edge is pinned to the top of the
+                                // working area; clamp to bottom corners so
+                                // vertical drags resize height.
+                                resize_corner_edges(
+                                    world - outer.loc,
+                                    outer.size.w,
+                                    outer.size.h,
+                                    tile > 0,
+                                )
+                            } else {
+                                let edges = resize_edges(
+                                    world - tile_rect.loc,
+                                    tile_rect.size.w,
+                                    tile_rect.size.h,
+                                );
+                                if edges.is_empty() {
+                                    // Middle third on both axes: niri does not
+                                    // start an interactive resize.
+                                    self.request_redraw();
+                                    return;
+                                }
+                                edges
+                            };
                             self.set_drag_cursor(edges.cursor_icon());
                             self.begin_mouse_resize(&window);
                             // Niri stops view animations when a resize starts.
                             let output = self.output_state_mut();
                             let x = output.view_x.value;
                             output.view_x.snap(x);
+                            output.map_output();
                             // Screen space: the grabbed edge must follow the
                             // cursor even if the camera moves during resize.
                             let initial_previous_height = if edges.top && tile > 0 {
@@ -586,30 +703,36 @@ impl EvaWM {
                             };
                             self.drag = Some(Drag::ColumnResize {
                                 window: window.clone(),
-                                source_output: self.active_output,
-                                source_workspace: self.active_workspace(),
+                                source_output,
+                                source_workspace,
                                 index,
                                 tile,
                                 button,
                                 start: self.pointer_pos,
+                                virtual_screen: clamp_cursor.then_some(self.pointer_pos),
                                 initial_width: tile_rect.size.w,
                                 initial_height: tile_rect.size.h,
                                 initial_previous_height,
                                 edges,
                             });
                             self.clear_pointer_focus(event.time_msec());
+                            if clamp_cursor {
+                                self.snap_pointer_to_resize_corner(event.time_msec());
+                                let snapped = self.pointer_pos;
+                                if let Some(Drag::ColumnResize {
+                                    start,
+                                    virtual_screen,
+                                    ..
+                                }) = &mut self.drag
+                                {
+                                    *start = snapped;
+                                    *virtual_screen = Some(snapped);
+                                }
+                            }
                         }
 
                         self.request_redraw();
                     }
-                    return;
-                }
-
-                if !pressed && self.drag.as_ref().is_some_and(|d| d.button() == button) {
-                    self.end_drag();
-                    return;
-                }
-                if self.drag.is_some() {
                     return;
                 }
 
@@ -805,6 +928,12 @@ impl EvaWM {
         follow_mouse: bool,
         relative: Option<(Point<f64, Logical>, Point<f64, Logical>)>,
     ) {
+        if self.is_clamped_resize_drag() {
+            let delta = relative.map_or_else(|| Point::from((0.0, 0.0)), |(delta, _)| delta);
+            self.advance_clamped_resize(delta, time);
+            return;
+        }
+
         let pointer = self.pointer.clone();
         let mut confined = None;
         let mut current_under = None;
@@ -863,6 +992,7 @@ impl EvaWM {
 
         let restrict = match self.drag.as_ref() {
             Some(Drag::Move { .. }) => None,
+            Some(Drag::DrawWindow { output, .. }) => Some(*output),
             Some(_) => Some(self.active_output),
             None => None,
         };
@@ -1198,8 +1328,11 @@ impl EvaWM {
 
 #[cfg(test)]
 mod tests {
-    use super::{confined_target, mouse_button_matches, same_pointer_motion, vt_from_keysym};
-    use crate::config::MouseButton;
+    use super::{
+        bind_button_from_code, confined_target, mouse_button_matches, same_pointer_motion,
+        vt_from_keysym,
+    };
+    use crate::config::{BindButton, MouseButton};
     use smithay::input::keyboard::Keysym;
     use smithay::utils::{Point, Rectangle, Size};
 
@@ -1244,6 +1377,15 @@ mod tests {
         assert!(mouse_button_matches(MouseButton::Middle, 0x112));
         assert!(!mouse_button_matches(MouseButton::Back, 0x115));
         assert!(!mouse_button_matches(MouseButton::Forward, 0x116));
+
+        assert_eq!(bind_button_from_code(0x110), Some(BindButton::Left));
+        assert_eq!(bind_button_from_code(0x111), Some(BindButton::Right));
+        assert_eq!(bind_button_from_code(0x112), Some(BindButton::Middle));
+        assert_eq!(bind_button_from_code(0x113), Some(BindButton::Back));
+        assert_eq!(bind_button_from_code(0x116), Some(BindButton::Back));
+        assert_eq!(bind_button_from_code(0x114), Some(BindButton::Forward));
+        assert_eq!(bind_button_from_code(0x115), Some(BindButton::Forward));
+        assert_eq!(bind_button_from_code(0x119), None);
     }
 
     #[test]

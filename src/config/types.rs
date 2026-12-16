@@ -52,9 +52,19 @@ pub enum WheelDirection {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindButton {
+    Left,
+    Right,
+    Middle,
+    Back,
+    Forward,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BindTrigger {
     Key(Keysym),
     Wheel(WheelDirection),
+    Button(BindButton),
 }
 
 #[derive(Debug, Clone)]
@@ -118,6 +128,7 @@ pub enum Action {
     PanCameraUp(Option<i32>),
     PanCameraDown(Option<i32>),
     HomeCanvas,
+    DrawWindow,
     ReloadConfig,
     PowerOffMonitors,
 }
@@ -305,6 +316,34 @@ pub enum AccelProfile {
     Flat,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawWindowConfig {
+    pub command: Vec<String>,
+    pub app_id: String,
+    pub min_size: i32,
+    /// `None` inherits `layout.inner-border.active-color`.
+    pub fill_color: Option<Color32F>,
+    /// Fill translucency multiplier (`0.0..=1.0`).
+    pub opacity: f32,
+    /// `None` inherits `layout.inner-border.active-color`.
+    pub border_color: Option<Color32F>,
+    pub border_width: f64,
+}
+
+impl Default for DrawWindowConfig {
+    fn default() -> Self {
+        Self {
+            command: vec!["foot".to_string(), "--app-id=evawm-draw-window".to_string()],
+            app_id: "evawm-draw-window".to_string(),
+            min_size: 64,
+            fill_color: None,
+            opacity: 0.2,
+            border_color: None,
+            border_width: 2.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MouseConfig {
     pub natural_scroll: bool,
@@ -312,6 +351,8 @@ pub struct MouseConfig {
     pub middle_emulation: bool,
     pub accel_speed: f64,
     pub accel_profile: Option<AccelProfile>,
+    /// Snap and hold the cursor on the active resize corner during interactive resize.
+    pub clamp_cursor_to_resize: bool,
 }
 
 impl Default for MouseConfig {
@@ -324,6 +365,7 @@ impl Default for MouseConfig {
             // The shipped config selects flat acceleration explicitly. A user
             // config can switch back to adaptive.
             accel_profile: Some(AccelProfile::Flat),
+            clamp_cursor_to_resize: false,
         }
     }
 }
@@ -438,6 +480,7 @@ pub struct Config {
     pub layout: LayoutConfig,
     pub animations: AnimationsConfig,
     pub canvas: CanvasConfig,
+    pub draw_window: DrawWindowConfig,
     pub xwayland: XwaylandConfig,
     pub outputs: Vec<OutputConfig>,
     pub binds: Vec<Bind>,
@@ -474,5 +517,26 @@ impl Config {
             .iter()
             .rfind(|bind| bind.mods == mods && bind.trigger == BindTrigger::Wheel(direction))
             .map(|bind| &bind.action)
+    }
+
+    pub fn find_button_bind(&self, mods: Modifiers, button: BindButton) -> Option<&Action> {
+        self.binds
+            .iter()
+            .rfind(|bind| bind.mods == mods && bind.trigger == BindTrigger::Button(button))
+            .map(|bind| &bind.action)
+    }
+
+    pub fn draw_window_fill_color(&self) -> Color32F {
+        let base = self
+            .draw_window
+            .fill_color
+            .unwrap_or(self.layout.borders.inner.active);
+        base * self.draw_window.opacity
+    }
+
+    pub fn draw_window_border_color(&self) -> Color32F {
+        self.draw_window
+            .border_color
+            .unwrap_or(self.layout.borders.inner.active)
     }
 }

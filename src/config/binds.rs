@@ -12,7 +12,7 @@ use smithay::input::keyboard::{
 use tracing::warn;
 
 use super::{
-    Action, Bind, BindTrigger, Modifiers, WheelDirection,
+    Action, Bind, BindButton, BindTrigger, Modifiers, WheelDirection,
     parse::{
         arg_i64, arg_string, arg_strings, conversion_error, required_i64, required_string, strict,
     },
@@ -127,6 +127,13 @@ impl<S: ErrorSpan> Decode<S> for Bind {
             ));
         }
         let action = Action::decode_node(action_node, ctx)?;
+        if matches!(action, Action::DrawWindow) && !matches!(trigger, BindTrigger::Button(_)) {
+            return Err(DecodeError::unexpected(
+                &action_node.node_name,
+                "action",
+                "draw-window must be bound to a mouse button (e.g. Mod+MouseMiddle)",
+            ));
+        }
         Ok(Self {
             mods,
             trigger,
@@ -161,6 +168,10 @@ impl<S: ErrorSpan> Decode<S> for Action {
             "quit" => {
                 expect_arity(node, 0)?;
                 Action::Quit
+            }
+            "draw-window" => {
+                expect_arity(node, 0)?;
+                Action::DrawWindow
             }
             "resize-width" | "set-column-width" => {
                 expect_arity(node, 1)?;
@@ -345,6 +356,11 @@ fn parse_trigger(text: &str) -> Result<(Modifiers, BindTrigger)> {
         "wheelscrolldown" => BindTrigger::Wheel(WheelDirection::Down),
         "wheelscrollleft" => BindTrigger::Wheel(WheelDirection::Left),
         "wheelscrollright" => BindTrigger::Wheel(WheelDirection::Right),
+        "mouseleft" => BindTrigger::Button(BindButton::Left),
+        "mouseright" => BindTrigger::Button(BindButton::Right),
+        "mousemiddle" => BindTrigger::Button(BindButton::Middle),
+        "mouseback" => BindTrigger::Button(BindButton::Back),
+        "mouseforward" => BindTrigger::Button(BindButton::Forward),
         _ => {
             let keysym = keysym_from_name(key_name, KEYSYM_CASE_INSENSITIVE);
             if keysym == Keysym::NoSymbol {

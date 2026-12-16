@@ -3,7 +3,7 @@ use super::{
     camera::fit_offset,
     constraints::clamp_client_size,
     geometry::{distribute_heights, resolve_width},
-    resize_edges, resized_width,
+    resize_corner_edges, resize_edges, resized_width,
 };
 use smithay::utils::{Logical, Point};
 
@@ -98,6 +98,52 @@ fn moved_column_keeps_maximize_state_and_refits_to_target() {
     layout.ensure_active_column_maximized();
     assert_eq!(layout.columns[0].width, 1000.0 - 2.0 * GAP);
     assert_eq!(layout.columns[0].saved, Some((240.0, None)));
+}
+
+#[test]
+fn resize_corner_edges_picks_quadrants_and_clamps_top_pinned_scroll_tiles() {
+    let nw = resize_corner_edges(Point::from((10.0, 10.0)), 100.0, 80.0, true);
+    assert_eq!(
+        nw,
+        ResizeEdges {
+            left: true,
+            top: true,
+            ..Default::default()
+        }
+    );
+    let ne = resize_corner_edges(Point::from((50.0, 39.0)), 100.0, 80.0, true);
+    assert_eq!(
+        ne,
+        ResizeEdges {
+            right: true,
+            top: true,
+            ..Default::default()
+        }
+    );
+    let sw = resize_corner_edges(Point::from((49.0, 40.0)), 100.0, 80.0, true);
+    assert_eq!(
+        sw,
+        ResizeEdges {
+            left: true,
+            bottom: true,
+            ..Default::default()
+        }
+    );
+    let se = resize_corner_edges(Point::from((50.0, 40.0)), 100.0, 80.0, true);
+    assert_eq!(
+        se,
+        ResizeEdges {
+            right: true,
+            bottom: true,
+            ..Default::default()
+        }
+    );
+
+    // Top-pinned Scroll tiles clamp top quadrants to the bottom corners.
+    let pinned_left = resize_corner_edges(Point::from((10.0, 5.0)), 100.0, 80.0, false);
+    assert_eq!(pinned_left, sw);
+    let pinned_right = resize_corner_edges(Point::from((90.0, 5.0)), 100.0, 80.0, false);
+    assert_eq!(pinned_right, se);
 }
 
 #[test]
